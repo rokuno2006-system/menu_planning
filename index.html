@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>みんなの献立カレンダー（Step 1）</title>
+  <title>みんなの献立カレンダー（Step 2）</title>
   <style>
     :root {
       --bg: #f7f5f0;
@@ -12,6 +12,8 @@
       --muted: #767676;
       --accent: #e06d53;
       --accent-soft: #fdebe6;
+      --cookpad: #ff9900;
+      --cookpad-bg: #fff8eb;
       --border: #e5e2dc;
     }
 
@@ -55,7 +57,7 @@
       text-align: center;
     }
 
-    button {
+    button, a.btn {
       cursor: pointer;
       border: 1px solid var(--border);
       background: var(--card);
@@ -63,10 +65,15 @@
       border-radius: 8px;
       padding: 8px 12px;
       font-size: 0.9rem;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
       transition: background 0.15s, border-color 0.15s;
     }
 
-    button:hover {
+    button:hover, a.btn:hover {
       background: #f1efea;
     }
 
@@ -79,6 +86,20 @@
 
     button.primary:hover {
       opacity: 0.92;
+    }
+
+    a.cookpad-btn {
+      background: var(--cookpad-bg);
+      border-color: #f3c47a;
+      color: #9c5700;
+      font-weight: 600;
+      font-size: 0.85rem;
+      padding: 7px 12px;
+      margin-top: 8px;
+    }
+
+    a.cookpad-btn:hover {
+      background: #ffefd1;
     }
 
     .container {
@@ -131,7 +152,7 @@
       display: flex;
       flex-direction: column;
       gap: 4px;
-      transition: border-color 0.15s, transform 0.1s;
+      transition: border-color 0.15s;
     }
 
     .day:hover {
@@ -185,65 +206,110 @@
       font-size: 1rem;
     }
 
+    .form-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
     .form-row {
       display: flex;
       gap: 8px;
     }
 
-    input[type="text"] {
-      flex: 1;
-      padding: 10px 12px;
+    input[type="text"], input[type="url"] {
+      width: 100%;
+      padding: 9px 12px;
       border: 1px solid var(--border);
       border-radius: 8px;
-      font-size: 0.95rem;
+      font-size: 0.9rem;
     }
 
-    input[type="text"]:focus {
+    input:focus {
       outline: 2px solid var(--accent-soft);
       border-color: var(--accent);
     }
 
+    .current-box {
+      background: #faf9f6;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+
     .current-info {
-      font-size: 0.9rem;
-      color: var(--muted);
-      margin-bottom: 10px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      margin: 0;
     }
 
     .saved-list {
       display: flex;
-      flex-wrap: wrap;
+      flex-direction: column;
       gap: 8px;
     }
 
-    .chip {
-      display: inline-flex;
+    .catalog-item {
+      display: flex;
       align-items: center;
-      gap: 6px;
-      background: #f4f2ed;
+      justify-content: space-between;
+      gap: 8px;
+      background: #f8f7f3;
       border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 6px 12px;
-      font-size: 0.85rem;
+      border-radius: 10px;
+      padding: 8px 10px;
     }
 
-    .chip-btn {
+    .catalog-select {
       border: none;
       background: transparent;
       padding: 0;
       font-weight: 600;
       color: var(--text);
+      text-align: left;
+      flex: 1;
+      justify-content: flex-start;
+    }
+
+    .catalog-select:hover {
+      background: transparent;
+      color: var(--accent);
+    }
+
+    .catalog-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mini-cookpad {
+      font-size: 0.75rem;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: var(--cookpad-bg);
+      border: 1px solid #f3c47a;
+      color: #9c5700;
+      text-decoration: none;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .mini-cookpad:hover {
+      background: #ffefd1;
     }
 
     .chip-del {
       border: none;
       background: transparent;
-      padding: 0 2px;
+      padding: 2px 6px;
       color: var(--muted);
-      font-size: 0.8rem;
+      font-size: 0.85rem;
     }
 
     .chip-del:hover {
       color: #c53030;
+      background: transparent;
     }
 
     .empty-msg {
@@ -253,7 +319,7 @@
     }
 
     .actions-row {
-      margin-top: 10px;
+      margin-top: 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -266,6 +332,12 @@
       text-decoration: underline;
       padding: 4px;
       font-size: 0.8rem;
+    }
+
+    .hint-text {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin: 0 0 10px;
     }
   </style>
 </head>
@@ -297,43 +369,61 @@
     <aside class="side-stack">
       <section class="panel">
         <h2 id="selectedDateTitle">日付を選択</h2>
-        <div id="currentMenuDisplay" class="current-info">献立：未登録</div>
-        <form id="menuForm" class="form-row">
-          <input id="menuInput" type="text" placeholder="例：カレーライス、鶏の唐揚げ" autocomplete="off" />
-          <button type="submit" class="primary">登録</button>
+
+        <div class="current-box">
+          <p id="currentMenuDisplay" class="current-info">献立：未登録</p>
+          <div id="currentCookpadArea"></div>
+        </div>
+
+        <form id="menuForm" class="form-stack">
+          <div class="form-row">
+            <input id="menuInput" type="text" placeholder="料理名（例：カレーライス）" autocomplete="off" />
+            <button type="submit" class="primary" style="white-space:nowrap;">登録</button>
+          </div>
+          <input id="recipeUrlInput" type="url" placeholder="レシピURL（任意：空欄なら料理名でクックパッド検索）" autocomplete="off" />
         </form>
+
         <div class="actions-row">
-          <span style="font-size:0.78rem;color:var(--muted);">空欄で登録すると削除できます</span>
+          <span style="font-size:0.78rem;color:var(--muted);">料理名を空欄で登録すると削除</span>
           <button id="clearDayBtn" type="button" class="link-btn">この日の献立を消す</button>
         </div>
       </section>
 
       <section class="panel">
         <h2>登録済みメニュー一覧</h2>
-        <p class="current-info" style="font-size:0.8rem;">クリックすると選択中の日にセットされます</p>
+        <p class="hint-text">料理名クリックで献立にセット／右のボタンでクックパッドへ移動</p>
         <div id="savedMenuList" class="saved-list"></div>
       </section>
     </aside>
   </main>
 
   <script>
-    const STORAGE_KEY_SCHEDULES = "shared_menu_app_schedules_v1";
-    const STORAGE_KEY_CATALOG = "shared_menu_app_catalog_v1";
+    const STORAGE_KEY_SCHEDULES = "shared_menu_app_schedules_v2";
+    const STORAGE_KEY_CATALOG = "shared_menu_app_catalog_v2";
 
     const today = new Date();
     let viewYear = today.getFullYear();
-    let viewMonth = today.getMonth(); // 0-11
+    let viewMonth = today.getMonth();
     let selectedDateStr = formatDateKey(today);
 
+    // schedules: { "2026-11-30": "カレーライス" }
     let schedules = loadJSON(STORAGE_KEY_SCHEDULES, {});
-    let menuCatalog = loadJSON(STORAGE_KEY_CATALOG, ["カレーライス", "ハンバーグ", "鮭の塩焼き", "肉じゃが"]);
+    // menuCatalog: [{ name: "カレーライス", url: "" }, ...]
+    let menuCatalog = loadJSON(STORAGE_KEY_CATALOG, [
+      { name: "カレーライス", url: "" },
+      { name: "ハンバーグ", url: "" },
+      { name: "鮭の塩焼き", url: "" },
+      { name: "肉じゃが", url: "" }
+    ]);
 
     const monthLabelEl = document.getElementById("monthLabel");
     const daysGridEl = document.getElementById("daysGrid");
     const selectedDateTitleEl = document.getElementById("selectedDateTitle");
     const currentMenuDisplayEl = document.getElementById("currentMenuDisplay");
+    const currentCookpadAreaEl = document.getElementById("currentCookpadArea");
     const menuFormEl = document.getElementById("menuForm");
     const menuInputEl = document.getElementById("menuInput");
+    const recipeUrlInputEl = document.getElementById("recipeUrlInput");
     const savedMenuListEl = document.getElementById("savedMenuList");
     const clearDayBtnEl = document.getElementById("clearDayBtn");
 
@@ -365,6 +455,17 @@
       return `${m}月${d}日（${weekNames[dt.getDay()]}）の献立`;
     }
 
+    function getCookpadLink(dishName, customUrl) {
+      if (customUrl && customUrl.trim()) {
+        return customUrl.trim();
+      }
+      return `https://cookpad.com/jp/search/${encodeURIComponent(dishName)}`;
+    }
+
+    function findCatalogItem(dishName) {
+      return menuCatalog.find((item) => item.name === dishName);
+    }
+
     function renderCalendar() {
       monthLabelEl.textContent = `${viewYear}年 ${viewMonth + 1}月`;
       daysGridEl.innerHTML = "";
@@ -372,10 +473,8 @@
       const firstDayOfMonth = new Date(viewYear, viewMonth, 1);
       const startWeekday = firstDayOfMonth.getDay();
       const startDate = new Date(viewYear, viewMonth, 1 - startWeekday);
-
       const todayStr = formatDateKey(today);
 
-      // 6週間分（42マス）を描画
       for (let i = 0; i < 42; i++) {
         const cellDate = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + i);
         const dateKey = formatDateKey(cellDate);
@@ -404,7 +503,6 @@
 
         cellEl.addEventListener("click", () => {
           selectedDateStr = dateKey;
-          // 別の月の日付をクリックしたら表示月も合わせる
           if (cellDate.getMonth() !== viewMonth || cellDate.getFullYear() !== viewYear) {
             viewYear = cellDate.getFullYear();
             viewMonth = cellDate.getMonth();
@@ -419,8 +517,28 @@
     function renderSidePanel() {
       selectedDateTitleEl.textContent = formatJapaneseDate(selectedDateStr);
       const currentDish = schedules[selectedDateStr] || "";
-      currentMenuDisplayEl.textContent = currentDish ? `登録中の献立：${currentDish}` : "登録中の献立：未登録";
+      const catalogItem = currentDish ? findCatalogItem(currentDish) : null;
+      const savedUrl = catalogItem ? catalogItem.url : "";
+
+      currentCookpadAreaEl.innerHTML = "";
+
+      if (currentDish) {
+        currentMenuDisplayEl.textContent = `登録中の献立：${currentDish}`;
+        const link = document.createElement("a");
+        link.href = getCookpadLink(currentDish, savedUrl);
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.className = "btn cookpad-btn";
+        link.textContent = savedUrl
+          ? "🍳 保存したレシピを開く ↗"
+          : `🍳 クックパッドで「${currentDish}」を見る ↗`;
+        currentCookpadAreaEl.appendChild(link);
+      } else {
+        currentMenuDisplayEl.textContent = "登録中の献立：未登録";
+      }
+
       menuInputEl.value = currentDish;
+      recipeUrlInputEl.value = savedUrl;
     }
 
     function renderCatalog() {
@@ -433,18 +551,29 @@
         return;
       }
 
-      menuCatalog.forEach((dishName) => {
-        const chip = document.createElement("div");
-        chip.className = "chip";
+      menuCatalog.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "catalog-item";
 
         const selectBtn = document.createElement("button");
         selectBtn.type = "button";
-        selectBtn.className = "chip-btn";
-        selectBtn.textContent = dishName;
+        selectBtn.className = "catalog-select";
+        selectBtn.textContent = item.url ? `${item.name} 🔗` : item.name;
         selectBtn.title = "選択中の日にこの献立を登録";
         selectBtn.addEventListener("click", () => {
-          assignDishToSelectedDate(dishName);
+          assignDishToSelectedDate(item.name, item.url);
         });
+
+        const actions = document.createElement("div");
+        actions.className = "catalog-actions";
+
+        const cookpadLink = document.createElement("a");
+        cookpadLink.href = getCookpadLink(item.name, item.url);
+        cookpadLink.target = "_blank";
+        cookpadLink.rel = "noopener noreferrer";
+        cookpadLink.className = "mini-cookpad";
+        cookpadLink.textContent = item.url ? "レシピ ↗" : "検索 ↗";
+        cookpadLink.title = "クックパッドを新しいタブで開く";
 
         const delBtn = document.createElement("button");
         delBtn.type = "button";
@@ -452,25 +581,34 @@
         delBtn.textContent = "×";
         delBtn.title = "リストから削除";
         delBtn.addEventListener("click", () => {
-          menuCatalog = menuCatalog.filter((item) => item !== dishName);
+          menuCatalog = menuCatalog.filter((entry) => entry.name !== item.name);
           saveState();
-          renderCatalog();
+          renderAll();
         });
 
-        chip.appendChild(selectBtn);
-        chip.appendChild(delBtn);
-        savedMenuListEl.appendChild(chip);
+        actions.appendChild(cookpadLink);
+        actions.appendChild(delBtn);
+        row.appendChild(selectBtn);
+        row.appendChild(actions);
+        savedMenuListEl.appendChild(row);
       });
     }
 
-    function assignDishToSelectedDate(rawName) {
-      const trimmed = rawName.trim();
-      if (!trimmed) {
+    function assignDishToSelectedDate(rawName, rawUrl = "") {
+      const trimmedName = rawName.trim();
+      const trimmedUrl = rawUrl.trim();
+
+      if (!trimmedName) {
         delete schedules[selectedDateStr];
       } else {
-        schedules[selectedDateStr] = trimmed;
-        if (!menuCatalog.includes(trimmed)) {
-          menuCatalog.unshift(trimmed);
+        schedules[selectedDateStr] = trimmedName;
+        const existingIndex = menuCatalog.findIndex((item) => item.name === trimmedName);
+        if (existingIndex >= 0) {
+          if (trimmedUrl) {
+            menuCatalog[existingIndex].url = trimmedUrl;
+          }
+        } else {
+          menuCatalog.unshift({ name: trimmedName, url: trimmedUrl });
         }
       }
       saveState();
@@ -485,7 +623,7 @@
 
     menuFormEl.addEventListener("submit", (e) => {
       e.preventDefault();
-      assignDishToSelectedDate(menuInputEl.value);
+      assignDishToSelectedDate(menuInputEl.value, recipeUrlInputEl.value);
     });
 
     clearDayBtnEl.addEventListener("click", () => {
