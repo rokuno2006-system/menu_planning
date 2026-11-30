@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>みんなの献立カレンダー（Step 2）</title>
+  <title>みんなの献立カレンダー（合言葉共有）</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --bg: #f7f5f0;
@@ -12,9 +13,9 @@
       --muted: #767676;
       --accent: #e06d53;
       --accent-soft: #fdebe6;
-      --cookpad: #ff9900;
       --cookpad-bg: #fff8eb;
       --border: #e5e2dc;
+      --ok: #2e7d32;
     }
 
     * {
@@ -32,7 +33,7 @@
     header {
       background: var(--card);
       border-bottom: 1px solid var(--border);
-      padding: 16px 20px;
+      padding: 14px 20px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -42,19 +43,64 @@
 
     header h1 {
       margin: 0;
-      font-size: 1.2rem;
+      font-size: 1.15rem;
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .room-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      background: #faf9f6;
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 10px;
+    }
+
+    .room-bar label {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    .room-bar input {
+      width: 150px;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-size: 0.88rem;
+      background: #fff;
+    }
+
+    .status-text {
+      font-size: 0.78rem;
+      color: var(--muted);
+      width: 100%;
+    }
+
+    .status-text.live {
+      color: var(--ok);
+      font-weight: 600;
     }
 
     .month-nav {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
 
     .month-label {
       font-weight: 700;
-      min-width: 110px;
+      min-width: 105px;
       text-align: center;
+      font-size: 0.95rem;
     }
 
     button, a.btn {
@@ -63,8 +109,8 @@
       background: var(--card);
       color: var(--text);
       border-radius: 8px;
-      padding: 8px 12px;
-      font-size: 0.9rem;
+      padding: 7px 11px;
+      font-size: 0.86rem;
       text-decoration: none;
       display: inline-flex;
       align-items: center;
@@ -344,11 +390,22 @@
 <body>
   <header>
     <h1>🍽️ みんなの献立カレンダー</h1>
-    <div class="month-nav">
-      <button id="prevMonthBtn" type="button">← 前月</button>
-      <div id="monthLabel" class="month-label"></div>
-      <button id="nextMonthBtn" type="button">翌月 →</button>
-      <button id="todayBtn" type="button">今日</button>
+
+    <div class="header-right">
+      <div class="room-bar">
+        <label for="roomInput">合言葉</label>
+        <input id="roomInput" type="text" placeholder="例：our-dinner" autocomplete="off" />
+        <button id="joinRoomBtn" type="button" class="primary">接続</button>
+        <button id="copyShareUrlBtn" type="button">共有URLコピー</button>
+        <div id="syncStatus" class="status-text">合言葉を入力して接続してください</div>
+      </div>
+
+      <div class="month-nav">
+        <button id="prevMonthBtn" type="button">← 前月</button>
+        <div id="monthLabel" class="month-label"></div>
+        <button id="nextMonthBtn" type="button">翌月 →</button>
+        <button id="todayBtn" type="button">今日</button>
+      </div>
     </div>
   </header>
 
@@ -398,23 +455,33 @@
   </main>
 
   <script>
-    const STORAGE_KEY_SCHEDULES = "shared_menu_app_schedules_v2";
-    const STORAGE_KEY_CATALOG = "shared_menu_app_catalog_v2";
+    const SUPABASE_URL = "https://swzvuyttxyuloqmmxdjl.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_5debrKSZohqv2pjYTE9o_A_Q12na..."; // 画面のPublishable key全文に置き換えてください
+
+    const STORAGE_KEY_LAST_ROOM = "shared_menu_app_last_room_v1";
+    const DEFAULT_CATALOG = [
+      { name: "カレーライス", url: "" },
+      { name: "ハンバーグ", url: "" },
+      { name: "鮭の塩焼き", url: "" },
+      { name: "肉じゃが", url: "" }
+    ];
+
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
     const today = new Date();
     let viewYear = today.getFullYear();
     let viewMonth = today.getMonth();
     let selectedDateStr = formatDateKey(today);
 
-    // schedules: { "2026-11-30": "カレーライス" }
-    let schedules = loadJSON(STORAGE_KEY_SCHEDULES, {});
-    // menuCatalog: [{ name: "カレーライス", url: "" }, ...]
-    let menuCatalog = loadJSON(STORAGE_KEY_CATALOG, [
-      { name: "カレーライス", url: "" },
-      { name: "ハンバーグ", url: "" },
-      { name: "鮭の塩焼き", url: "" },
-      { name: "肉じゃが", url: "" }
-    ]);
+    let currentRoom = getInitialRoom();
+    let schedules = {};
+    let menuCatalog = [...DEFAULT_CATALOG];
+    let realtimeChannel = null;
+
+    const roomInputEl = document.getElementById("roomInput");
+    const joinRoomBtnEl = document.getElementById("joinRoomBtn");
+    const copyShareUrlBtnEl = document.getElementById("copyShareUrlBtn");
+    const syncStatusEl = document.getElementById("syncStatus");
 
     const monthLabelEl = document.getElementById("monthLabel");
     const daysGridEl = document.getElementById("daysGrid");
@@ -427,18 +494,20 @@
     const savedMenuListEl = document.getElementById("savedMenuList");
     const clearDayBtnEl = document.getElementById("clearDayBtn");
 
-    function loadJSON(key, fallback) {
-      try {
-        const raw = localStorage.getItem(key);
-        return raw ? JSON.parse(raw) : fallback;
-      } catch {
-        return fallback;
-      }
+    function getInitialRoom() {
+      const params = new URLSearchParams(window.location.search);
+      const urlRoom = params.get("room");
+      if (urlRoom && urlRoom.trim()) return urlRoom.trim();
+
+      const savedRoom = localStorage.getItem(STORAGE_KEY_LAST_ROOM);
+      if (savedRoom && savedRoom.trim()) return savedRoom.trim();
+
+      return "my-kitchen-room";
     }
 
-    function saveState() {
-      localStorage.setItem(STORAGE_KEY_SCHEDULES, JSON.stringify(schedules));
-      localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(menuCatalog));
+    function setStatus(msg, isLive = false) {
+      syncStatusEl.textContent = msg;
+      syncStatusEl.className = isLive ? "status-text live" : "status-text";
     }
 
     function formatDateKey(date) {
@@ -464,6 +533,179 @@
 
     function findCatalogItem(dishName) {
       return menuCatalog.find((item) => item.name === dishName);
+    }
+
+    function updateUrlRoomParam(room) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", room);
+      window.history.replaceState({}, "", url.toString());
+    }
+
+    async function loadRoomData(room) {
+      setStatus(`「${room}」のデータを読み込み中...`);
+
+      const [schedRes, catRes] = await Promise.all([
+        supabaseClient
+          .from("menu_schedules")
+          .select("date_key, dish_name")
+          .eq("room_code", room),
+        supabaseClient
+          .from("menu_catalog")
+          .select("dish_name, recipe_url")
+          .eq("room_code", room)
+          .order("created_at", { ascending: false })
+      ]);
+
+      if (schedRes.error || catRes.error) {
+        console.error(schedRes.error || catRes.error);
+        setStatus("読み込みエラー：URL・キー・SQLテーブルを確認してください");
+        return;
+      }
+
+      const nextSchedules = {};
+      (schedRes.data || []).forEach((row) => {
+        nextSchedules[row.date_key] = row.dish_name;
+      });
+      schedules = nextSchedules;
+
+      if (catRes.data && catRes.data.length > 0) {
+        menuCatalog = catRes.data.map((row) => ({
+          name: row.dish_name,
+          url: row.recipe_url || ""
+        }));
+      } else {
+        menuCatalog = [...DEFAULT_CATALOG];
+      }
+
+      renderAll();
+      setStatus(`合言葉「${room}」とリアルタイム同期中`, true);
+    }
+
+    async function subscribeRealtime(room) {
+      if (realtimeChannel) {
+        await supabaseClient.removeChannel(realtimeChannel);
+        realtimeChannel = null;
+      }
+
+      realtimeChannel = supabaseClient
+        .channel(`room-${room}-${Date.now()}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "menu_schedules", filter: `room_code=eq.${room}` },
+          () => {
+            loadRoomData(room);
+          }
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "menu_catalog", filter: `room_code=eq.${room}` },
+          () => {
+            loadRoomData(room);
+          }
+        )
+        .subscribe();
+    }
+
+    async function switchRoom(newRoom) {
+      const trimmed = newRoom.trim();
+      if (!trimmed) {
+        alert("合言葉を入力してください。");
+        return;
+      }
+      currentRoom = trimmed;
+      roomInputEl.value = currentRoom;
+      localStorage.setItem(STORAGE_KEY_LAST_ROOM, currentRoom);
+      updateUrlRoomParam(currentRoom);
+
+      await loadRoomData(currentRoom);
+      await subscribeRealtime(currentRoom);
+    }
+
+    async function deleteScheduleForDate(dateKey) {
+      delete schedules[dateKey];
+      renderAll();
+
+      const { error } = await supabaseClient
+        .from("menu_schedules")
+        .delete()
+        .eq("room_code", currentRoom)
+        .eq("date_key", dateKey);
+
+      if (error) {
+        console.error(error);
+        setStatus("削除に失敗しました");
+        await loadRoomData(currentRoom);
+      }
+    }
+
+    async function assignDishToSelectedDate(rawName, rawUrl = "") {
+      const trimmedName = rawName.trim();
+      const trimmedUrl = rawUrl.trim();
+
+      if (!trimmedName) {
+        await deleteScheduleForDate(selectedDateStr);
+        return;
+      }
+
+      schedules[selectedDateStr] = trimmedName;
+      const existingIndex = menuCatalog.findIndex((item) => item.name === trimmedName);
+      if (existingIndex >= 0) {
+        if (trimmedUrl) {
+          menuCatalog[existingIndex].url = trimmedUrl;
+        }
+      } else {
+        menuCatalog.unshift({ name: trimmedName, url: trimmedUrl });
+      }
+      renderAll();
+
+      const { error: schedError } = await supabaseClient
+        .from("menu_schedules")
+        .upsert(
+          {
+            room_code: currentRoom,
+            date_key: selectedDateStr,
+            dish_name: trimmedName,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: "room_code,date_key" }
+        );
+
+      const catalogPayload = {
+        room_code: currentRoom,
+        dish_name: trimmedName
+      };
+      if (trimmedUrl) {
+        catalogPayload.recipe_url = trimmedUrl;
+      }
+
+      const { error: catError } = await supabaseClient
+        .from("menu_catalog")
+        .upsert(catalogPayload, { onConflict: "room_code,dish_name" });
+
+      if (schedError || catError) {
+        console.error(schedError || catError);
+        setStatus("保存に失敗しました");
+        await loadRoomData(currentRoom);
+      } else {
+        setStatus(`合言葉「${currentRoom}」とリアルタイム同期中`, true);
+      }
+    }
+
+    async function removeCatalogItem(dishName) {
+      menuCatalog = menuCatalog.filter((entry) => entry.name !== dishName);
+      renderCatalog();
+
+      const { error } = await supabaseClient
+        .from("menu_catalog")
+        .delete()
+        .eq("room_code", currentRoom)
+        .eq("dish_name", dishName);
+
+      if (error) {
+        console.error(error);
+        setStatus("メニュー削除に失敗しました");
+        await loadRoomData(currentRoom);
+      }
     }
 
     function renderCalendar() {
@@ -581,9 +823,7 @@
         delBtn.textContent = "×";
         delBtn.title = "リストから削除";
         delBtn.addEventListener("click", () => {
-          menuCatalog = menuCatalog.filter((entry) => entry.name !== item.name);
-          saveState();
-          renderAll();
+          removeCatalogItem(item.name);
         });
 
         actions.appendChild(cookpadLink);
@@ -594,32 +834,34 @@
       });
     }
 
-    function assignDishToSelectedDate(rawName, rawUrl = "") {
-      const trimmedName = rawName.trim();
-      const trimmedUrl = rawUrl.trim();
-
-      if (!trimmedName) {
-        delete schedules[selectedDateStr];
-      } else {
-        schedules[selectedDateStr] = trimmedName;
-        const existingIndex = menuCatalog.findIndex((item) => item.name === trimmedName);
-        if (existingIndex >= 0) {
-          if (trimmedUrl) {
-            menuCatalog[existingIndex].url = trimmedUrl;
-          }
-        } else {
-          menuCatalog.unshift({ name: trimmedName, url: trimmedUrl });
-        }
-      }
-      saveState();
-      renderAll();
-    }
-
     function renderAll() {
       renderCalendar();
       renderSidePanel();
       renderCatalog();
     }
+
+    joinRoomBtnEl.addEventListener("click", () => {
+      switchRoom(roomInputEl.value);
+    });
+
+    roomInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        switchRoom(roomInputEl.value);
+      }
+    });
+
+    copyShareUrlBtnEl.addEventListener("click", async () => {
+      const room = roomInputEl.value.trim() || currentRoom;
+      const shareUrl = new URL(window.location.href);
+      shareUrl.searchParams.set("room", room);
+      try {
+        await navigator.clipboard.writeText(shareUrl.toString());
+        alert(`共有URLをコピーしました！\n${shareUrl.toString()}`);
+      } catch {
+        prompt("このURLをコピーして共有してください：", shareUrl.toString());
+      }
+    });
 
     menuFormEl.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -627,9 +869,7 @@
     });
 
     clearDayBtnEl.addEventListener("click", () => {
-      delete schedules[selectedDateStr];
-      saveState();
-      renderAll();
+      deleteScheduleForDate(selectedDateStr);
     });
 
     document.getElementById("prevMonthBtn").addEventListener("click", () => {
@@ -657,7 +897,10 @@
       renderAll();
     });
 
+    // 初期起動
+    roomInputEl.value = currentRoom;
     renderAll();
+    switchRoom(currentRoom);
   </script>
 </body>
 </html>
